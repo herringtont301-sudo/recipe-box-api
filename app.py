@@ -4,16 +4,23 @@
 A working Flask + SQLite CRUD API for recipes.
 Authentication and authorization are added throughout Units 2 and 3.
 """
-
+import os
 import sqlite3
+from datetime import datetime, timedelta  # <-- add this
 
 from flask import Flask, g, jsonify, request
 from password_utils import hash_password, verify_password
+from dotenv import load_dotenv
+import jwt  # <-- add this
+
+load_dotenv()  # <-- load .env
 
 DATABASE = "recipes.db"
 
 app = Flask(__name__)
 
+JWT_SECRET = os.getenv("JWT_SECRET")  # <-- read secret
+print("JWT_SECRET is set:", JWT_SECRET is not None)
 
 def get_db():
     if "db" not in g:
@@ -241,19 +248,27 @@ def login():
 
     stored_hash = row["password_hash"]
 
-    # 2. Verify the password
+      # 2. Verify the password
     if not verify_password(stored_hash, password):
         return auth_error
 
-    # 3. Return authenticated identity
+    # 3. Issue a signed JWT carrying the authenticated identity
+    user_id = row["id"]
+
+    # Build the token payload (claims)
+    payload = {
+        "sub": str(user_id),            # subject must be a string
+        "username": row["username"],
+        "exp": datetime.utcnow() + timedelta(hours=1),
+    }
+
+    token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
     return jsonify(
         {
-            "id": row["id"],
-            "username": row["username"],
-            "email": row["email"],
+            "token": token,
         }
-    ), 200
-
+    ), 200 
 
 if __name__ == "__main__":
     demo_password = "correcthorsebatterystaple"
