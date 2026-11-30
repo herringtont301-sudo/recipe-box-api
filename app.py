@@ -83,8 +83,10 @@ def create_recipe():
 
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+    except jwt.ExpiredSignatureError:
+        return jsonify({"error": "token expired, please log in again"}), 401
     except jwt.InvalidTokenError:
-        return jsonify({"error": "invalid token"}), 401 
+        return jsonify({"error": "invalid token"}), 401
 
     data = request.get_json(silent=True)
 
@@ -128,6 +130,8 @@ def update_recipe(recipe_id):
 
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+    except jwt.ExpiredSignatureError:
+        return jsonify({"error": "token expired, please log in again"}), 401
     except jwt.InvalidTokenError:
         return jsonify({"error": "invalid token"}), 401
 
@@ -186,9 +190,10 @@ def delete_recipe(recipe_id):
 
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+    except jwt.ExpiredSignatureError:
+        return jsonify({"error": "token expired, please log in again"}), 401
     except jwt.InvalidTokenError:
         return jsonify({"error": "invalid token"}), 401
-
     db = get_db()
 
     cur = db.execute(
