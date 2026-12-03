@@ -82,7 +82,12 @@ def create_recipe():
     token = auth_header.removeprefix("Bearer ").strip()
 
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=["HS256"],
+            options={"require": ["sub", "exp"]}
+        )
     except jwt.ExpiredSignatureError:
         return jsonify({"error": "token expired, please log in again"}), 401
     except jwt.InvalidTokenError:
@@ -90,34 +95,58 @@ def create_recipe():
 
     data = request.get_json(silent=True)
 
-    if not data or not data.get("title") or not data.get("ingredients"):
+    if not isinstance(data, dict) or not data.get("title") or not data.get("ingredients"):
         return jsonify({"error": "title and ingredients are required"}), 400
+
+    if "owner_id" in data:
+        return jsonify({"error": "owner_id is assigned by the server"}), 400
+
+    try:
+        owner_id = int(payload["sub"])
+        if owner_id <= 0:
+            raise ValueError
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"error": "invalid token identity"}), 401
 
     db = get_db()
 
+    user = db.execute(
+        "SELECT id FROM users WHERE id = ?",
+        (owner_id,)
+    ).fetchone()
+
+    if user is None:
+        return jsonify({"error": "invalid token identity"}), 401
+
     try:
         cur = db.execute(
-            "INSERT INTO recipes (title, ingredients, instructions, is_public)"
-            " VALUES (?, ?, ?, ?)",
+            "INSERT INTO recipes "
+            "(title, ingredients, instructions, is_public, owner_id) "
+            "VALUES (?, ?, ?, ?, ?)",
             (
                 data["title"],
                 data["ingredients"],
                 data.get("instructions", ""),
                 1 if data.get("is_public", True) else 0,
+                owner_id,
             ),
         )
         db.commit()
 
     except sqlite3.IntegrityError:
+        db.rollback()
         return jsonify(
-            {"error": "a recipe with that title already exists"}
+            {"error": "recipe violates a database constraint"}
         ), 409
 
     row = db.execute(
-        "SELECT * FROM recipes WHERE id = ?", (cur.lastrowid,)
+        "SELECT * FROM recipes WHERE id = ?",
+        (cur.lastrowid,)
     ).fetchone()
 
     return jsonify(recipe_to_dict(row)), 201
+
+
 
 @app.patch("/recipes/<int:recipe_id>")
 def update_recipe(recipe_id):
@@ -129,16 +158,52 @@ def update_recipe(recipe_id):
     token = auth_header.removeprefix("Bearer ").strip()
 
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=["HS256"],
+            options={"require": ["sub", "exp"]}
+        )
     except jwt.ExpiredSignatureError:
         return jsonify({"error": "token expired, please log in again"}), 401
     except jwt.InvalidTokenError:
         return jsonify({"error": "invalid token"}), 401
 
+    try:
+        user_id = int(payload["sub"])
+        if user_id <= 0:
+            raise ValueError
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"error": "invalid token identity"}), 401
+
+    db = get_db()
+
+    user = db.execute(
+        "SELECT id FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+
+    if user is None:
+        return jsonify({"error": "invalid token identity"}), 401
+
+    row = db.execute(
+        "SELECT * FROM recipes WHERE id = ?",
+        (recipe_id,)
+    ).fetchone()
+
+    if row is None:
+        return jsonify({"error": "recipe not found"}), 404
+
+    if row["owner_id"] != user_id:
+        return jsonify({"error": "forbidden: you do not own this recipe"}), 403
+
     data = request.get_json(silent=True)
 
-    if not data:
+    if not isinstance(data, dict) or not data:
         return jsonify({"error": "a JSON body is required"}), 400
+
+    if "owner_id" in data:
+        return jsonify({"error": "owner_id cannot be changed"}), 400
 
     fields, values = [], []
 
@@ -154,29 +219,32 @@ def update_recipe(recipe_id):
     if not fields:
         return jsonify({"error": "nothing to update"}), 400
 
-    values.append(recipe_id)
-    db = get_db()
+    values.extend([recipe_id, user_id])
 
     try:
         cur = db.execute(
-            f"UPDATE recipes SET {', '.join(fields)} WHERE id = ?",
+            f"UPDATE recipes SET {', '.join(fields)} "
+            "WHERE id = ? AND owner_id = ?",
             values,
         )
         db.commit()
 
     except sqlite3.IntegrityError:
+        db.rollback()
         return jsonify(
-            {"error": "a recipe with that title already exists"}
+            {"error": "recipe violates a database constraint"}
         ), 409
 
     if cur.rowcount == 0:
         return jsonify({"error": "recipe not found"}), 404
 
     row = db.execute(
-        "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
+        "SELECT * FROM recipes WHERE id = ? AND owner_id = ?",
+        (recipe_id, user_id)
     ).fetchone()
 
-    return jsonify(recipe_to_dict(row))
+    return jsonify(recipe_to_dict(row)), 200
+
 
 
 @app.delete("/recipes/<int:recipe_id>")
@@ -189,15 +257,50 @@ def delete_recipe(recipe_id):
     token = auth_header.removeprefix("Bearer ").strip()
 
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=["HS256"],
+            options={"require": ["sub", "exp"]}
+        )
     except jwt.ExpiredSignatureError:
         return jsonify({"error": "token expired, please log in again"}), 401
     except jwt.InvalidTokenError:
         return jsonify({"error": "invalid token"}), 401
+
+    try:
+        user_id = int(payload["sub"])
+        if user_id <= 0:
+            raise ValueError
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"error": "invalid token identity"}), 401
+
     db = get_db()
 
+    user = db.execute(
+        "SELECT id FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+
+    if user is None:
+        return jsonify({"error": "invalid token identity"}), 401
+
+    row = db.execute(
+        "SELECT * FROM recipes WHERE id = ?",
+        (recipe_id,)
+    ).fetchone()
+
+    if row is None:
+        return jsonify({"error": "recipe not found"}), 404
+
+    if row["owner_id"] != user_id:
+        return jsonify(
+            {"error": "forbidden: you do not own this recipe"}
+        ), 403
+
     cur = db.execute(
-        "DELETE FROM recipes WHERE id = ?", (recipe_id,)
+        "DELETE FROM recipes WHERE id = ? AND owner_id = ?",
+        (recipe_id, user_id)
     )
     db.commit()
 
@@ -205,54 +308,6 @@ def delete_recipe(recipe_id):
         return jsonify({"error": "recipe not found"}), 404
 
     return "", 204
-
-
-@app.post("/users")
-def register_user():
-    data = request.get_json(silent=True)
-
-    if not data:
-        return jsonify({"error": "a JSON body is required"}), 400
-
-    username = data.get("username")
-    email = data.get("email")
-    password = data.get("password")
-
-    if not username or not email or not password:
-        return jsonify(
-            {"error": "username, email, and password are required"}
-        ), 400
-
-    # 1. Hash the password
-    password_hash = hash_password(password)
-
-    db = get_db()
-
-    try:
-        # 2. Insert into users table
-        cur = db.execute(
-            """
-            INSERT INTO users (username, email, password_hash)
-            VALUES (?, ?, ?)
-            """,
-            (username, email, password_hash),
-        )
-        db.commit()
-
-    except sqlite3.IntegrityError:
-        # 3. Duplicate username or email
-        return jsonify(
-            {"error": "a user with that username or email already exists"}
-        ), 409
-
-    # 4. Return safe data only
-    return jsonify(
-        {
-            "id": cur.lastrowid,
-            "username": username,
-            "email": email,
-        }
-    ), 201
 
 
 @app.post("/login")
