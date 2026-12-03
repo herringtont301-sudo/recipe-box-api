@@ -7,7 +7,7 @@ Authentication and authorization are added throughout Units 2 and 3.
 import os
 import sqlite3
 from datetime import datetime, timedelta  # <-- add this
-
+from functools import wraps
 from flask import Flask, g, jsonify, request
 from password_utils import hash_password, verify_password
 from dotenv import load_dotenv
@@ -29,6 +29,83 @@ def get_db():
         g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
 
+def token_required(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        auth_header = request.headers.get("Authorization", "")
+
+        if not auth_header.startswith("Bearer "):
+            return jsonify(
+                {"error": "missing or invalid Authorization header"}
+            ), 401
+
+        token = auth_header.removeprefix("Bearer ").strip()
+
+        try:
+            payload = jwt.decode(
+                token,
+                JWT_SECRET,
+                algorithms=["HS256"],
+                options={"require": ["sub", "exp"]}
+            )
+        except jwt.ExpiredSignatureError:
+            return jsonify(
+                {"error": "token expired, please log in again"}
+            ), 401
+        except jwt.InvalidTokenError:
+            return jsonify({"error": "invalid token"}), 401
+
+        try:
+            user_id = int(payload["sub"])
+            if user_id <= 0:
+                raise ValueError
+        except (KeyError, ValueError, TypeError):
+            return jsonify({"error": "invalid token identity"}), 401
+
+        db = get_db()
+
+        user = db.execute(
+            "SELECT id, role FROM users WHERE id = ?",
+            (user_id,)
+        ).fetchone()
+
+        if user is None:
+            return jsonify({"error": "invalid token identity"}), 401
+
+        g.current_user = {
+            "id": user["id"],
+            "role": user["role"]
+        }
+
+        return func(*args, **kwargs)
+
+    return wrapper
+def owner_or_admin_required(func):
+    @wraps(func)
+    def wrapper(recipe_id, *args, **kwargs):
+        db = get_db()
+
+        row = db.execute(
+            "SELECT * FROM recipes WHERE id = ?",
+            (recipe_id,)
+        ).fetchone()
+
+        if row is None:
+            return jsonify({"error": "recipe not found"}), 404
+
+        user_id = g.current_user["id"]
+        role = g.current_user["role"]
+
+        if row["owner_id"] != user_id and role != "admin":
+            return jsonify(
+                {"error": "forbidden: you do not own this recipe"}
+            ), 403
+
+        g.current_recipe = row
+
+        return func(recipe_id, *args, **kwargs)
+
+    return wrapper
 
 @app.teardown_appcontext
 def close_db(exception):
@@ -71,52 +148,24 @@ def get_recipe(recipe_id):
 
     return jsonify(recipe_to_dict(row))
 
-
 @app.post("/recipes")
+@token_required
 def create_recipe():
-    auth_header = request.headers.get("Authorization", "")
-
-    if not auth_header.startswith("Bearer "):
-        return jsonify({"error": "missing or invalid Authorization header"}), 401
-
-    token = auth_header.removeprefix("Bearer ").strip()
-
-    try:
-        payload = jwt.decode(
-            token,
-            JWT_SECRET,
-            algorithms=["HS256"],
-            options={"require": ["sub", "exp"]}
-        )
-    except jwt.ExpiredSignatureError:
-        return jsonify({"error": "token expired, please log in again"}), 401
-    except jwt.InvalidTokenError:
-        return jsonify({"error": "invalid token"}), 401
+    owner_id = g.current_user["id"]
 
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict) or not data.get("title") or not data.get("ingredients"):
-        return jsonify({"error": "title and ingredients are required"}), 400
+        return jsonify(
+            {"error": "title and ingredients are required"}
+        ), 400
 
     if "owner_id" in data:
-        return jsonify({"error": "owner_id is assigned by the server"}), 400
-
-    try:
-        owner_id = int(payload["sub"])
-        if owner_id <= 0:
-            raise ValueError
-    except (KeyError, ValueError, TypeError):
-        return jsonify({"error": "invalid token identity"}), 401
+        return jsonify(
+            {"error": "owner_id is assigned by the server"}
+        ), 400
 
     db = get_db()
-
-    user = db.execute(
-        "SELECT id FROM users WHERE id = ?",
-        (owner_id,)
-    ).fetchone()
-
-    if user is None:
-        return jsonify({"error": "invalid token identity"}), 401
 
     try:
         cur = db.execute(
@@ -146,61 +195,12 @@ def create_recipe():
 
     return jsonify(recipe_to_dict(row)), 201
 
-
-
-
 @app.patch("/recipes/<int:recipe_id>")
+@token_required
+@owner_or_admin_required
 def update_recipe(recipe_id):
-    auth_header = request.headers.get("Authorization", "")
-
-    if not auth_header.startswith("Bearer "):
-        return jsonify({"error": "missing or invalid Authorization header"}), 401
-
-    token = auth_header.removeprefix("Bearer ").strip()
-
-    try:
-        payload = jwt.decode(
-            token,
-            JWT_SECRET,
-            algorithms=["HS256"],
-            options={"require": ["sub", "exp"]}
-        )
-    except jwt.ExpiredSignatureError:
-        return jsonify({"error": "token expired, please log in again"}), 401
-    except jwt.InvalidTokenError:
-        return jsonify({"error": "invalid token"}), 401
-
-    try:
-        user_id = int(payload["sub"])
-        if user_id <= 0:
-            raise ValueError
-    except (KeyError, ValueError, TypeError):
-        return jsonify({"error": "invalid token identity"}), 401
-
+    user_id = g.current_user["id"]
     db = get_db()
-
-    user = db.execute(
-        "SELECT id, role FROM users WHERE id = ?",
-        (user_id,)
-    ).fetchone()
-
-    if user is None:
-        return jsonify({"error": "invalid token identity"}), 401
-
-    role = user["role"]
-
-    row = db.execute(
-        "SELECT * FROM recipes WHERE id = ?",
-        (recipe_id,)
-    ).fetchone()
-
-    if row is None:
-        return jsonify({"error": "recipe not found"}), 404
-
-    if row["owner_id"] != user_id and role != "admin":
-        return jsonify(
-            {"error": "forbidden: you do not own this recipe"}
-        ), 403
 
     data = request.get_json(silent=True)
 
@@ -253,62 +253,12 @@ def update_recipe(recipe_id):
 
     return jsonify(recipe_to_dict(row)), 200
 
-
-
-
-
 @app.delete("/recipes/<int:recipe_id>")
+@token_required
+@owner_or_admin_required
 def delete_recipe(recipe_id):
-    auth_header = request.headers.get("Authorization", "")
-
-    if not auth_header.startswith("Bearer "):
-        return jsonify({"error": "missing or invalid Authorization header"}), 401
-
-    token = auth_header.removeprefix("Bearer ").strip()
-
-    try:
-        payload = jwt.decode(
-            token,
-            JWT_SECRET,
-            algorithms=["HS256"],
-            options={"require": ["sub", "exp"]}
-        )
-    except jwt.ExpiredSignatureError:
-        return jsonify({"error": "token expired, please log in again"}), 401
-    except jwt.InvalidTokenError:
-        return jsonify({"error": "invalid token"}), 401
-
-    try:
-        user_id = int(payload["sub"])
-        if user_id <= 0:
-            raise ValueError
-    except (KeyError, ValueError, TypeError):
-        return jsonify({"error": "invalid token identity"}), 401
-
+    user_id = g.current_user["id"]
     db = get_db()
-
-    user = db.execute(
-        "SELECT id, role FROM users WHERE id = ?",
-        (user_id,)
-    ).fetchone()
-
-    if user is None:
-        return jsonify({"error": "invalid token identity"}), 401
-
-    role = user["role"]
-
-    row = db.execute(
-        "SELECT * FROM recipes WHERE id = ?",
-        (recipe_id,)
-    ).fetchone()
-
-    if row is None:
-        return jsonify({"error": "recipe not found"}), 404
-
-    if row["owner_id"] != user_id and role != "admin":
-        return jsonify(
-            {"error": "forbidden: you do not own this recipe"}
-        ), 403
 
     cur = db.execute(
         "DELETE FROM recipes "
@@ -325,11 +275,6 @@ def delete_recipe(recipe_id):
         ), 404
 
     return "", 204
-
-
-
-
-
 
 @app.post("/users")
 def register_user():
