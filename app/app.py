@@ -8,23 +8,300 @@ import os
 import sqlite3
 from datetime import datetime, timedelta  # <-- add this
 from functools import wraps
-from flask import Flask, g, jsonify, request
+from flask import Flask, g, jsonify, request, current_app
 from password_utils import hash_password, verify_password
 from dotenv import load_dotenv
 import jwt  # <-- add this
 
-load_dotenv()  # <-- load .env
+load_dotenv()
 
-DATABASE = "recipes.db"
+from .config import DevelopmentConfig, TestingConfig, ProductionConfig
 
-app = Flask(__name__)
 
-JWT_SECRET = os.getenv("JWT_SECRET")  # <-- read secret
-print("JWT_SECRET is set:", JWT_SECRET is not None)
+def create_app(config_name):
+    app = Flask(__name__)
+
+    config_map = {
+        "development": DevelopmentConfig,
+        "testing": TestingConfig,
+        "production": ProductionConfig,
+    }
+
+    config_class = config_map.get(config_name, DevelopmentConfig)
+
+    app.config.from_object(config_class)
+    if not app.config.get("JWT_SECRET"):
+        raise RuntimeError("JWT_SECRET must be configured.")
+
+    @app.teardown_appcontext
+    def close_db(exception):
+        db = g.pop("db", None)
+        if db is not None:
+            db.close()
+    @app.get("/")
+    def hello():
+        return jsonify({"message": "Recipe Box API", "recipes": "/recipes"})
+    @app.get("/recipes")
+    def list_recipes():
+        rows = get_db().execute(
+            "SELECT * FROM recipes ORDER BY id"
+        ).fetchall()
+        return jsonify([recipe_to_dict(row) for row in rows])
+    @app.get("/recipes/<int:recipe_id>")
+    def get_recipe(recipe_id):
+        row = get_db().execute(
+            "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
+        ).fetchone()
+
+        if row is None:
+            return jsonify({"error": "recipe not found"}), 404
+
+        return jsonify(recipe_to_dict(row))
+
+    @app.post("/recipes")
+    @token_required
+    def create_recipe():
+        owner_id = g.current_user["id"]
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict) or not data.get("title") or not data.get("ingredients"):
+            return jsonify(
+                {"error": "title and ingredients are required"}
+            ), 400
+
+        if "owner_id" in data:
+            return jsonify(
+                {"error": "owner_id is assigned by the server"}
+            ), 400
+
+        db = get_db()
+
+        try:
+            cur = db.execute(
+                "INSERT INTO recipes "
+                "(title, ingredients, instructions, is_public, owner_id) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    data["title"],
+                    data["ingredients"],
+                    data.get("instructions", ""),
+                    1 if data.get("is_public", True) else 0,
+                    owner_id,
+                ),
+            )
+            db.commit()
+
+        except sqlite3.IntegrityError:
+            db.rollback()
+            return jsonify(
+                {"error": "recipe violates a database constraint"}
+            ), 409
+
+        row = db.execute(
+            "SELECT * FROM recipes WHERE id = ?",
+            (cur.lastrowid,)
+        ).fetchone()
+
+        return jsonify(recipe_to_dict(row)), 201
+
+    @app.patch("/recipes/<int:recipe_id>")
+    @token_required
+    @owner_or_admin_required
+    def update_recipe(recipe_id):
+        user_id = g.current_user["id"]
+        db = get_db()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict) or not data:
+            return jsonify({"error": "a JSON body is required"}), 400
+
+        if "owner_id" in data:
+            return jsonify({"error": "owner_id cannot be changed"}), 400
+
+        fields, values = [], []
+
+        for column in ("title", "ingredients", "instructions"):
+            if column in data:
+                fields.append(f"{column} = ?")
+                values.append(data[column])
+
+        if "is_public" in data:
+            fields.append("is_public = ?")
+            values.append(1 if data["is_public"] else 0)
+
+        if not fields:
+            return jsonify({"error": "nothing to update"}), 400
+
+        values.extend([recipe_id, user_id, user_id])
+
+        try:
+            cur = db.execute(
+                f"UPDATE recipes SET {', '.join(fields)} "
+                "WHERE id = ? AND (owner_id = ? OR EXISTS "
+                "(SELECT 1 FROM users WHERE id = ? AND role = 'admin'))",
+                values,
+            )
+            db.commit()
+
+        except sqlite3.IntegrityError:
+            db.rollback()
+            return jsonify(
+                {"error": "recipe violates a database constraint"}
+            ), 409
+
+        if cur.rowcount == 0:
+            return jsonify(
+                {"error": "recipe unavailable or permission changed"}
+            ), 404
+
+        row = db.execute(
+            "SELECT * FROM recipes WHERE id = ?",
+            (recipe_id,)
+        ).fetchone()
+
+        return jsonify(recipe_to_dict(row)), 200
+
+    @app.delete("/recipes/<int:recipe_id>")
+    @token_required
+    @owner_or_admin_required
+    def delete_recipe(recipe_id):
+        user_id = g.current_user["id"]
+        db = get_db()
+
+        cur = db.execute(
+            "DELETE FROM recipes "
+            "WHERE id = ? AND (owner_id = ? OR EXISTS "
+            "(SELECT 1 FROM users WHERE id = ? AND role = 'admin'))",
+            (recipe_id, user_id, user_id)
+        )
+
+        db.commit()
+
+        if cur.rowcount == 0:
+            return jsonify(
+                {"error": "recipe unavailable or permission changed"}
+            ), 404
+
+        return "", 204
+
+    @app.post("/users")
+    def register_user():
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict) or not data:
+            return jsonify({"error": "a JSON body is required"}), 400
+
+        if "role" in data:
+            return jsonify(
+                {"error": "role is assigned by the server"}
+            ), 400
+
+        username = data.get("username")
+        email = data.get("email")
+        password = data.get("password")
+
+        if not username or not email or not password:
+            return jsonify(
+                {"error": "username, email, and password are required"}
+            ), 400
+
+        password_hash = hash_password(password)
+
+        db = get_db()
+
+        try:
+            cur = db.execute(
+                """
+                INSERT INTO users (username, email, password_hash, role)
+                VALUES (?, ?, ?, ?)
+                """,
+                (username, email, password_hash, "user"),
+            )
+            db.commit()
+
+        except sqlite3.IntegrityError:
+            db.rollback()
+            return jsonify(
+                {"error": "a user with that username or email already exists"}
+            ), 409
+
+        return jsonify(
+            {
+                "id": cur.lastrowid,
+                "username": username,
+                "email": email,
+                "role": "user",
+            }
+        ), 201
+
+    @app.post("/login")
+    def login():
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict) or not data:
+            return jsonify({"error": "a JSON body is required"}), 400
+
+        username = data.get("username")
+        password = data.get("password")
+
+        if not username or not password:
+            return jsonify(
+                {"error": "username and password are required"}
+            ), 400
+
+        db = get_db()
+
+        # 1. Look up the user by username
+        row = db.execute(
+            "SELECT id, username, email, password_hash, role "
+            "FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+
+        # Same generic response for authentication failures
+        auth_error = jsonify(
+            {"error": "invalid username or password"}
+        ), 401
+
+        if row is None:
+            return auth_error
+
+        stored_hash = row["password_hash"]
+
+        # 2. Verify the password
+        if not verify_password(stored_hash, password):
+            return auth_error
+
+        # 3. Issue a signed JWT
+        user_id = row["id"]
+
+        # Build the token payload
+        payload = {
+            "sub": str(user_id),
+            "username": row["username"],
+            "role": row["role"],
+            "exp": datetime.utcnow() + timedelta(hours=1),
+        }
+
+        token = jwt.encode(
+            payload,
+            app.config["JWT_SECRET"],
+            algorithm="HS256"
+        )
+
+        return jsonify(
+            {
+                "token": token,
+            }
+        ), 200
+
+    return app
 
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DATABASE)
+        g.db =  sqlite3.connect(current_app.config["DATABASE"])
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
@@ -44,7 +321,7 @@ def token_required(func):
         try:
             payload = jwt.decode(
                 token,
-                JWT_SECRET,
+                current_app.config["JWT_SECRET"],
                 algorithms=["HS256"],
                 options={"require": ["sub", "exp"]}
             )
@@ -107,12 +384,6 @@ def owner_or_admin_required(func):
 
     return wrapper
 
-@app.teardown_appcontext
-def close_db(exception):
-    db = g.pop("db", None)
-    if db is not None:
-        db.close()
-
 
 def recipe_to_dict(row):
     return {
@@ -122,269 +393,3 @@ def recipe_to_dict(row):
         "instructions": row["instructions"],
         "is_public": bool(row["is_public"]),
     }
-
-
-@app.get("/")
-def hello():
-    return jsonify({"message": "Recipe Box API", "recipes": "/recipes"})
-
-
-@app.get("/recipes")
-def list_recipes():
-    rows = get_db().execute(
-        "SELECT * FROM recipes ORDER BY id"
-    ).fetchall()
-    return jsonify([recipe_to_dict(row) for row in rows])
-
-
-@app.get("/recipes/<int:recipe_id>")
-def get_recipe(recipe_id):
-    row = get_db().execute(
-        "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
-    ).fetchone()
-
-    if row is None:
-        return jsonify({"error": "recipe not found"}), 404
-
-    return jsonify(recipe_to_dict(row))
-
-@app.post("/recipes")
-@token_required
-def create_recipe():
-    owner_id = g.current_user["id"]
-
-    data = request.get_json(silent=True)
-
-    if not isinstance(data, dict) or not data.get("title") or not data.get("ingredients"):
-        return jsonify(
-            {"error": "title and ingredients are required"}
-        ), 400
-
-    if "owner_id" in data:
-        return jsonify(
-            {"error": "owner_id is assigned by the server"}
-        ), 400
-
-    db = get_db()
-
-    try:
-        cur = db.execute(
-            "INSERT INTO recipes "
-            "(title, ingredients, instructions, is_public, owner_id) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (
-                data["title"],
-                data["ingredients"],
-                data.get("instructions", ""),
-                1 if data.get("is_public", True) else 0,
-                owner_id,
-            ),
-        )
-        db.commit()
-
-    except sqlite3.IntegrityError:
-        db.rollback()
-        return jsonify(
-            {"error": "recipe violates a database constraint"}
-        ), 409
-
-    row = db.execute(
-        "SELECT * FROM recipes WHERE id = ?",
-        (cur.lastrowid,)
-    ).fetchone()
-
-    return jsonify(recipe_to_dict(row)), 201
-
-@app.patch("/recipes/<int:recipe_id>")
-@token_required
-@owner_or_admin_required
-def update_recipe(recipe_id):
-    user_id = g.current_user["id"]
-    db = get_db()
-
-    data = request.get_json(silent=True)
-
-    if not isinstance(data, dict) or not data:
-        return jsonify({"error": "a JSON body is required"}), 400
-
-    if "owner_id" in data:
-        return jsonify({"error": "owner_id cannot be changed"}), 400
-
-    fields, values = [], []
-
-    for column in ("title", "ingredients", "instructions"):
-        if column in data:
-            fields.append(f"{column} = ?")
-            values.append(data[column])
-
-    if "is_public" in data:
-        fields.append("is_public = ?")
-        values.append(1 if data["is_public"] else 0)
-
-    if not fields:
-        return jsonify({"error": "nothing to update"}), 400
-
-    values.extend([recipe_id, user_id, user_id])
-
-    try:
-        cur = db.execute(
-            f"UPDATE recipes SET {', '.join(fields)} "
-            "WHERE id = ? AND (owner_id = ? OR EXISTS "
-            "(SELECT 1 FROM users WHERE id = ? AND role = 'admin'))",
-            values,
-        )
-        db.commit()
-
-    except sqlite3.IntegrityError:
-        db.rollback()
-        return jsonify(
-            {"error": "recipe violates a database constraint"}
-        ), 409
-
-    if cur.rowcount == 0:
-        return jsonify(
-            {"error": "recipe unavailable or permission changed"}
-        ), 404
-
-    row = db.execute(
-        "SELECT * FROM recipes WHERE id = ?",
-        (recipe_id,)
-    ).fetchone()
-
-    return jsonify(recipe_to_dict(row)), 200
-
-@app.delete("/recipes/<int:recipe_id>")
-@token_required
-@owner_or_admin_required
-def delete_recipe(recipe_id):
-    user_id = g.current_user["id"]
-    db = get_db()
-
-    cur = db.execute(
-        "DELETE FROM recipes "
-        "WHERE id = ? AND (owner_id = ? OR EXISTS "
-        "(SELECT 1 FROM users WHERE id = ? AND role = 'admin'))",
-        (recipe_id, user_id, user_id)
-    )
-
-    db.commit()
-
-    if cur.rowcount == 0:
-        return jsonify(
-            {"error": "recipe unavailable or permission changed"}
-        ), 404
-
-    return "", 204
-
-@app.post("/users")
-def register_user():
-    data = request.get_json(silent=True)
-
-    if not isinstance(data, dict) or not data:
-        return jsonify({"error": "a JSON body is required"}), 400
-
-    if "role" in data:
-        return jsonify(
-            {"error": "role is assigned by the server"}
-        ), 400
-
-    username = data.get("username")
-    email = data.get("email")
-    password = data.get("password")
-
-    if not username or not email or not password:
-        return jsonify(
-            {"error": "username, email, and password are required"}
-        ), 400
-
-    password_hash = hash_password(password)
-
-    db = get_db()
-
-    try:
-        cur = db.execute(
-            """
-            INSERT INTO users (username, email, password_hash, role)
-            VALUES (?, ?, ?, ?)
-            """,
-            (username, email, password_hash, "user"),
-        )
-        db.commit()
-
-    except sqlite3.IntegrityError:
-        db.rollback()
-        return jsonify(
-            {"error": "a user with that username or email already exists"}
-        ), 409
-
-    return jsonify(
-        {
-            "id": cur.lastrowid,
-            "username": username,
-            "email": email,
-            "role": "user",
-        }
-    ), 201
-
-
-@app.post("/login")
-def login():
-    data = request.get_json(silent=True)
-
-    if not isinstance(data, dict) or not data:
-        return jsonify({"error": "a JSON body is required"}), 400
-
-    username = data.get("username")
-    password = data.get("password")
-
-    if not username or not password:
-        return jsonify(
-            {"error": "username and password are required"}
-        ), 400
-
-    db = get_db()
-
-    # 1. Look up the user by username
-    row = db.execute(
-        "SELECT id, username, email, password_hash, role "
-        "FROM users WHERE username = ?",
-        (username,),
-    ).fetchone()
-
-    # Same generic response for authentication failures
-    auth_error = jsonify(
-        {"error": "invalid username or password"}
-    ), 401
-
-    if row is None:
-        return auth_error
-
-    stored_hash = row["password_hash"]
-
-    # 2. Verify the password
-    if not verify_password(stored_hash, password):
-        return auth_error
-
-    # 3. Issue a signed JWT
-    user_id = row["id"]
-
-    # Build the token payload
-    payload = {
-        "sub": str(user_id),
-        "username": row["username"],
-        "role": row["role"],
-        "exp": datetime.utcnow() + timedelta(hours=1),
-    }
-
-    token = jwt.encode(
-        payload,
-        JWT_SECRET,
-        algorithm="HS256"
-    )
-
-    return jsonify(
-        {
-            "token": token,
-        }
-    ), 200
-
