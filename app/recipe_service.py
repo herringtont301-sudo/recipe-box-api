@@ -1,4 +1,7 @@
-from .db import insert_recipe
+from .db import insert_recipe, get_all_recipes
+
+def list_recipes():
+    return get_all_recipes()
 
 
 def create_recipe(data, owner_id):

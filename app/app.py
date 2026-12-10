@@ -64,22 +64,6 @@ def create_app(config_name):
 
         return jsonify(recipe_to_dict(row))
 
-    @app.post("/recipes")
-    @token_required
-    def create_recipe():
-        owner_id = g.current_user["id"]
-        data = request.get_json(silent=True)
-
-        try:
-            recipe = create_recipe_service(data, owner_id)
-        except ValueError as error:
-            return jsonify({"error": str(error)}), 400
-        except sqlite3.IntegrityError:
-            return jsonify(
-                {"error": "recipe violates a database constraint"}
-            ), 409
-
-        return jsonify(recipe), 201
 
     @app.patch("/recipes/<int:recipe_id>")
     @token_required
