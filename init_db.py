@@ -55,3 +55,29 @@ if existing == 0:
 else:
     print(f"recipes.db already has {existing} recipes - nothing to do.")
 connection.close()
+
+def init_db(app):
+    with app.app_context():
+        db = get_db()
+
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY,
+                username TEXT NOT NULL UNIQUE,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'user'
+                    CHECK (role IN ('user', 'admin'))
+            );
+
+            CREATE TABLE IF NOT EXISTS recipes (
+                id INTEGER PRIMARY KEY,
+                title TEXT NOT NULL UNIQUE,
+                ingredients TEXT NOT NULL,
+                instructions TEXT NOT NULL DEFAULT '',
+                is_public INTEGER NOT NULL DEFAULT 1,
+                owner_id INTEGER NOT NULL DEFAULT 1
+            );
+        """)
+
+        db.commit()
