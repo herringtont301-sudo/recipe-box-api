@@ -1,7 +1,7 @@
 from functools import wraps
 from flask import g, jsonify, request, current_app
 import jwt
-from .db import get_db
+from .db import get_user_by_id, get_recipe_by_id
 
 def token_required(func):
     @wraps(func)
@@ -36,12 +36,7 @@ def token_required(func):
         except (KeyError, ValueError, TypeError):
             return jsonify({"error": "invalid token identity"}), 401
 
-        db = get_db()
-
-        user = db.execute(
-            "SELECT id, role FROM users WHERE id = ?",
-            (user_id,)
-        ).fetchone()
+        user = get_user_by_id(user_id)
 
         if user is None:
             return jsonify({"error": "invalid token identity"}), 401
@@ -57,12 +52,9 @@ def token_required(func):
 def owner_or_admin_required(func):
     @wraps(func)
     def wrapper(recipe_id, *args, **kwargs):
-        db = get_db()
+        recipe = get_recipe_by_id(recipe_id)
 
-        row = db.execute(
-            "SELECT * FROM recipes WHERE id = ?",
-            (recipe_id,)
-        ).fetchone()
+
 
         if row is None:
             return jsonify({"error": "recipe not found"}), 404

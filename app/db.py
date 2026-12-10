@@ -10,6 +10,12 @@ def get_db():
         g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
 
+def count_public_recipes():
+    row = get_db().execute(
+        "SELECT COUNT(*) AS total FROM recipes WHERE is_public = 1"
+    ).fetchone()
+
+    return row["total"]
 
 def get_all_recipes():
     rows = get_db().execute(
@@ -39,6 +45,82 @@ def insert_recipe(title, ingredients, instructions, is_public, owner_id):
     ).fetchone()
 
     return recipe_to_dict(row)
+
+def get_user_by_id(user_id):
+    return get_db().execute(
+        "SELECT id, role FROM users WHERE id = ?",
+        (user_id,),
+    ).fetchone()
+
+
+def get_recipe_by_id(recipe_id):
+    return get_db().execute(
+        "SELECT * FROM recipes WHERE id = ?",
+        (recipe_id,),
+    ).fetchone()
+
+def get_user_by_username(username):
+    return get_db().execute(
+        "SELECT id, username, email, password_hash, role "
+        "FROM users WHERE username = ?",
+        (username,),
+    ).fetchone()
+
+
+def insert_user(username, email, password_hash):
+    db = get_db()
+
+    try:
+        cur = db.execute(
+            """
+            INSERT INTO users
+            (username, email, password_hash, role)
+            VALUES (?, ?, ?, ?)
+            """,
+            (username, email, password_hash, "user"),
+        )
+        db.commit()
+
+    except sqlite3.IntegrityError:
+        db.rollback()
+        raise
+
+    return cur.lastrowid
+
+def update_recipe(recipe_id, user_id, fields, values):
+    db = get_db()
+
+    try:
+        cur = db.execute(
+            f"UPDATE recipes SET {', '.join(fields)} "
+            "WHERE id = ? AND (owner_id = ? OR EXISTS "
+            "(SELECT 1 FROM users WHERE id = ? AND role = 'admin'))",
+            [*values, recipe_id, user_id, user_id],
+        )
+        db.commit()
+
+    except sqlite3.IntegrityError:
+        db.rollback()
+        raise
+
+    if cur.rowcount == 0:
+        return None
+
+    return get_recipe_by_id(recipe_id)
+
+def delete_recipe(recipe_id, user_id):
+    db = get_db()
+
+    cur = db.execute(
+        "DELETE FROM recipes "
+        "WHERE id = ? AND (owner_id = ? OR EXISTS "
+        "(SELECT 1 FROM users WHERE id = ? AND role = 'admin'))",
+        (recipe_id, user_id, user_id),
+    )
+
+    db.commit()
+
+    return cur.rowcount > 0
 
 def init_db(app):
     with app.app_context():
