@@ -1,7 +1,8 @@
 from functools import wraps
 from flask import g, jsonify, request, current_app
 import jwt
-from .db import get_user_by_id, get_recipe_by_id
+from .extensions import db
+from .models import User, Recipe
 
 def token_required(func):
     @wraps(func)
@@ -36,14 +37,14 @@ def token_required(func):
         except (KeyError, ValueError, TypeError):
             return jsonify({"error": "invalid token identity"}), 401
 
-        user = get_user_by_id(user_id)
+        user = db.session.get(User, user_id)
 
         if user is None:
             return jsonify({"error": "invalid token identity"}), 401
 
         g.current_user = {
-            "id": user["id"],
-            "role": user["role"]
+            "id": user.id,
+            "role": user.role
         }
 
         return func(*args, **kwargs)
@@ -52,7 +53,7 @@ def token_required(func):
 def owner_or_admin_required(func):
     @wraps(func)
     def wrapper(recipe_id, *args, **kwargs):
-        recipe = get_recipe_by_id(recipe_id)
+        recipe = db.session.get(Recipe, recipe_id)
 
 
 
@@ -62,7 +63,7 @@ def owner_or_admin_required(func):
         user_id = g.current_user["id"]
         role = g.current_user["role"]
 
-        if recipe["owner_id"] != user_id and role != "admin":
+        if recipe.owner_id != user_id and role != "admin":
             return jsonify(
                 {"error": "forbidden: you do not own this recipe"}
             ), 403
