@@ -11,6 +11,7 @@ from .config import (
     ProductionConfig,
 )
 from .db import init_db
+from .extensions import db
 from .auth_routes import auth_bp
 from .recipe_routes import recipes_bp
 
@@ -32,6 +33,7 @@ def create_app(config_name):
 
     if not app.config.get("JWT_SECRET"):
         raise RuntimeError("JWT_SECRET must be configured.")
+    db.init_app(app)
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(recipes_bp)

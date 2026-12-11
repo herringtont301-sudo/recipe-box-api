@@ -11,3 +11,12 @@ __pycache__/
 
 # Secrets - never commit these
 .env
+venv314/
+# Development tool caches
+.ruff_cache/
+
+# Private inspection records
+docs/inspections/
+
+# Local dependency backup
+requirements_before_venv_change.txt
