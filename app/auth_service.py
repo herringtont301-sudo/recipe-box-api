@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from flask import current_app
 from password_utils import hash_password, verify_password
-from .db import get_user_by_username, insert_user
+from .db import insert_user
+from .models import User
 
 
 def login_user(data):
@@ -19,17 +20,17 @@ def login_user(data):
             "error": "username and password are required"
         }, 400
 
-    row = get_user_by_username(username)
+    user = User.query.filter_by(username=username).first()
 
-    if row is None or not verify_password(
-        row["password_hash"], password
+    if user is None or not verify_password(
+        user.password_hash, password
     ):
         return {"error": "invalid username or password"}, 401
 
     payload = {
-        "sub": str(row["id"]),
-        "username": row["username"],
-        "role": row["role"],
+        "sub": str(user.id),
+        "username": user.username,
+        "role": user.role,
         "exp": datetime.now(timezone.utc) + timedelta(hours=1),
     }
 
