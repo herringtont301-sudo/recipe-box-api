@@ -1,8 +1,4 @@
-from .db import (
-   count_public_recipes,
-   delete_recipe as delete_recipe_db,
-)
-
+from .db import count_public_recipes
 from .models import Recipe, User
 from .extensions import db
 import sqlalchemy.exc
@@ -107,4 +103,24 @@ def update_recipe(recipe_id, user_id, data):
     return get_recipe(recipe_id)
 
 def delete_recipe(recipe_id, user_id):
-    return delete_recipe_db(recipe_id, user_id)
+    admin_exists = sqlalchemy.exists().where(
+        User.id == user_id,
+        User.role == "admin"
+    )
+
+    statement = sqlalchemy.delete(Recipe).where(
+        Recipe.id == recipe_id,
+        sqlalchemy.or_(
+            Recipe.owner_id == user_id,
+            admin_exists
+        )
+    )
+
+    try:
+        result = db.session.execute(statement)
+        db.session.commit()
+    except sqlalchemy.exc.IntegrityError:
+        db.session.rollback()
+        raise
+
+    return result.rowcount > 0
