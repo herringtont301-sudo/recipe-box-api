@@ -1,12 +1,10 @@
-import sqlite3
 from datetime import datetime, timedelta, timezone
-
 import jwt
 from flask import current_app
 from password_utils import hash_password, verify_password
-from .db import insert_user
 from .models import User
-
+from .extensions import db
+from sqlalchemy.exc import IntegrityError
 
 def login_user(data):
     if not isinstance(data, dict) or not data:
@@ -61,13 +59,23 @@ def register_user(data):
 
     password_hash = hash_password(password)
 
-    try:
-        user_id = insert_user(username, email, password_hash)
+    user = User(
+        username=username,
+        email=email,
+        password_hash=password_hash,
+        role="user",
+    )
 
-    except sqlite3.IntegrityError:
+    try:
+        db.session.add(user)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
         return {
             "error": "a user with that username or email already exists"
         }, 409
+
+    user_id = user.id
 
     return {
         "id": user_id,
