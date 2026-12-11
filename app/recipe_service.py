@@ -1,12 +1,12 @@
 from .db import (
-    count_public_recipes,
-    update_recipe as update_recipe_db,
-    delete_recipe as delete_recipe_db,
+   count_public_recipes,
+   delete_recipe as delete_recipe_db,
 )
-from .utils import recipe_to_dict
-from .models import Recipe
+
+from .models import Recipe, User
 from .extensions import db
-from sqlalchemy.exc import IntegrityError
+import sqlalchemy.exc
+import sqlalchemy
 
 def recipe_model_to_dict(recipe):
     return {
@@ -40,7 +40,7 @@ def create_recipe(data, owner_id):
     try:
         db.session.add(recipe)
         db.session.commit()
-    except IntegrityError:
+    except sqlalchemy.exc.IntegrityError:
         db.session.rollback()
         raise
 
@@ -65,28 +65,46 @@ def update_recipe(recipe_id, user_id, data):
     if "owner_id" in data:
         raise ValueError("owner_id cannot be changed")
 
-    fields, values = [], []
+    values = {}
 
     for column in ("title", "ingredients", "instructions"):
         if column in data:
-            fields.append(f"{column} = ?")
-            values.append(data[column])
+            values[column] = data[column]
 
     if "is_public" in data:
-        fields.append("is_public = ?")
-        values.append(1 if data["is_public"] else 0)
+        values["is_public"] = 1 if data["is_public"] else 0
 
-    if not fields:
+    if not values:
         raise ValueError("nothing to update")
 
-    row = update_recipe_db(
-        recipe_id, user_id, fields, values
+    admin_exists = sqlalchemy.exists().where(
+        User.id == user_id,
+        User.role == "admin"
     )
 
-    if row is None:
+    statement = (
+        sqlalchemy.update(Recipe)
+        .where(
+            Recipe.id == recipe_id,
+            sqlalchemy.or_(
+                Recipe.owner_id == user_id,
+                admin_exists
+            )
+        )
+        .values(**values)
+    )
+
+    try:
+        result = db.session.execute(statement)
+        db.session.commit()
+    except sqlalchemy.exc.IntegrityError:
+        db.session.rollback()
+        raise
+
+    if result.rowcount == 0:
         return None
 
-    return recipe_to_dict(row)
+    return get_recipe(recipe_id)
 
 def delete_recipe(recipe_id, user_id):
     return delete_recipe_db(recipe_id, user_id)
