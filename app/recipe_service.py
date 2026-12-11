@@ -1,4 +1,3 @@
-from .db import count_public_recipes
 from .models import Recipe, User
 from .extensions import db
 import sqlalchemy.exc
@@ -44,7 +43,12 @@ def create_recipe(data, owner_id):
 
 
 def count_recipes():
-    return {"count": count_public_recipes()}
+    count = db.session.scalar(
+        db.select(db.func.count())
+        .select_from(Recipe)
+        .where(Recipe.is_public == 1)
+    )
+    return {"count": count}
 
 def get_recipe(recipe_id):
     recipe = Recipe.query.filter_by(id=recipe_id).first()
