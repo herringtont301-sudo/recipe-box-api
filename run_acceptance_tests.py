@@ -10,7 +10,8 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from werkzeug.serving import make_server
 
-import app as recipe_app
+from app import create_app
+from app.extensions import db
 
 
 results = []
@@ -548,42 +549,27 @@ def save_report(problem=None):
 
 
 if __name__ == "__main__":
-
-    original_database = recipe_app.DATABASE
     problem = None
 
     try:
         with tempfile.TemporaryDirectory() as folder:
-
             database = Path(folder) / "acceptance.db"
-            source = Path(original_database).resolve()
 
-            # Copy the database schema, not existing user data.
+            test_app = create_app(
+                "testing",
+                {
+                    "DATABASE": str(database),
+                    "SQLALCHEMY_DATABASE_URI":
+                        f"sqlite:///{database.as_posix()}",
+                },
+            )
 
-            with closing(sqlite3.connect(
-                source.as_uri() + "?mode=ro",
-                uri=True
-            )) as original:
-
-                schema = original.execute(
-                    "SELECT sql FROM sqlite_master "
-                    "WHERE sql IS NOT NULL "
-                    "AND name NOT LIKE 'sqlite_%' "
-                    "ORDER BY CASE type "
-                    "WHEN 'table' THEN 0 "
-                    "WHEN 'index' THEN 1 "
-                    "ELSE 2 END"
-                ).fetchall()
-
-            with closing(sqlite3.connect(database)) as temporary:
-                for statement, in schema:
-                    temporary.execute(statement)
-                temporary.commit()
-
-            recipe_app.DATABASE = str(database)
+            with test_app.app_context():
+                assert Path(db.engine.url.database).resolve() == database.resolve()
+                assert test_app.testing
 
             server = make_server(
-                "127.0.0.1", 0, recipe_app.app
+                "127.0.0.1", 0, test_app
             )
 
             BASE_URL = f"http://127.0.0.1:{server.server_port}"
@@ -603,14 +589,13 @@ if __name__ == "__main__":
                 server.shutdown()
                 thread.join()
                 server.server_close()
-                recipe_app.DATABASE = original_database
+
+                with test_app.app_context():
+                    db.engine.dispose()
 
     except Exception as error:
         problem = str(error)
         print("TEST RUN INCOMPLETE:", problem)
-
-    finally:
-        recipe_app.DATABASE = original_database
 
     save_report(problem)
 

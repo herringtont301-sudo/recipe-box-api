@@ -16,7 +16,7 @@ from .auth_routes import auth_bp
 from .recipe_routes import recipes_bp
 
 
-def create_app(config_name="development"):
+def create_app(config_name="development", config_overrides=None):
     app = Flask(__name__)
 
     config_map = {
@@ -29,6 +29,8 @@ def create_app(config_name="development"):
     )
 
     app.config.from_object(config_class)
+    if config_overrides is not None:
+        app.config.update(config_overrides)
 
     if not app.config.get("JWT_SECRET"):
         raise RuntimeError("JWT_SECRET must be configured.")
