@@ -1,4 +1,5 @@
 import sqlite3
+from sqlalchemy.exc import IntegrityError
 from flask import Blueprint, jsonify, request, g
 from . import recipe_service
 from .middleware import token_required, owner_or_admin_required
@@ -22,7 +23,7 @@ def create_recipe():
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
 
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         return jsonify(
             {"error": "recipe violates a database constraint"}
         ), 409

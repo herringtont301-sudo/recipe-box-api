@@ -1,11 +1,12 @@
 from .db import (
-    insert_recipe,
     count_public_recipes,
     update_recipe as update_recipe_db,
     delete_recipe as delete_recipe_db,
 )
 from .utils import recipe_to_dict
 from .models import Recipe
+from .extensions import db
+from sqlalchemy.exc import IntegrityError
 
 def recipe_model_to_dict(recipe):
     return {
@@ -28,13 +29,24 @@ def create_recipe(data, owner_id):
     if "owner_id" in data:
         raise ValueError("owner_id is assigned by the server")
 
-    return insert_recipe(
-        data["title"],
-        data["ingredients"],
-        data.get("instructions", ""),
-        1 if data.get("is_public", True) else 0,
-        owner_id,
+    recipe = Recipe(
+        title=data["title"],
+        ingredients=data["ingredients"],
+        instructions=data.get("instructions", ""),
+        is_public=1 if data.get("is_public", True) else 0,
+        owner_id=owner_id,
     )
+
+    try:
+        db.session.add(recipe)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        raise
+
+    return recipe_model_to_dict(recipe)
+
+
 def count_recipes():
     return {"count": count_public_recipes()}
 
