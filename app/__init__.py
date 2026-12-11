@@ -1,6 +1,7 @@
 """Recipe Box API application factory."""
 
-from flask import Flask, g, jsonify
+from flask import Flask, jsonify
+from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -10,13 +11,12 @@ from .config import (
     TestingConfig,
     ProductionConfig,
 )
-from .db import init_db
 from .extensions import db
 from .auth_routes import auth_bp
 from .recipe_routes import recipes_bp
 
 
-def create_app(config_name):
+def create_app(config_name="development"):
     app = Flask(__name__)
 
     config_map = {
@@ -24,28 +24,26 @@ def create_app(config_name):
         "testing": TestingConfig,
         "production": ProductionConfig,
     }
-
     config_class = config_map.get(
-        config_name, DevelopmentConfig
+        str(config_name).lower(), DevelopmentConfig
     )
 
     app.config.from_object(config_class)
 
     if not app.config.get("JWT_SECRET"):
         raise RuntimeError("JWT_SECRET must be configured.")
+
+    Path(app.config["DATABASE"]).resolve().parent.mkdir(
+        parents=True, exist_ok=True
+    )
+
     db.init_app(app)
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(recipes_bp)
 
-    @app.teardown_appcontext
-    def close_db(exception):
-        db = g.pop("db", None)
-
-        if db is not None:
-            db.close()
-
-    init_db(app)
+    with app.app_context():
+        db.create_all()
 
     @app.get("/")
     def hello():
