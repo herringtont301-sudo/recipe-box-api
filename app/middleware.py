@@ -56,18 +56,18 @@ def owner_or_admin_required(func):
 
 
 
-        if row is None:
+        if recipe is None:
             return jsonify({"error": "recipe not found"}), 404
 
         user_id = g.current_user["id"]
         role = g.current_user["role"]
 
-        if row["owner_id"] != user_id and role != "admin":
+        if recipe["owner_id"] != user_id and role != "admin":
             return jsonify(
                 {"error": "forbidden: you do not own this recipe"}
             ), 403
 
-        g.current_recipe = row
+        g.current_recipe = recipe
 
         return func(recipe_id, *args, **kwargs)
 
