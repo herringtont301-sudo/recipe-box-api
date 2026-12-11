@@ -1,16 +1,24 @@
 from .db import (
     insert_recipe,
-    get_all_recipes,
     count_public_recipes,
-    get_recipe_by_id,
     update_recipe as update_recipe_db,
     delete_recipe as delete_recipe_db,
 )
 from .utils import recipe_to_dict
+from .models import Recipe
 
+def recipe_model_to_dict(recipe):
+    return {
+        "id": recipe.id,
+        "title": recipe.title,
+        "ingredients": recipe.ingredients,
+        "instructions": recipe.instructions,
+        "is_public": bool(recipe.is_public),
+    }
 
 def list_recipes():
-    return get_all_recipes()
+    recipes = Recipe.query.order_by(Recipe.id).all()
+    return [recipe_model_to_dict(recipe) for recipe in recipes]
 
 
 def create_recipe(data, owner_id):
@@ -31,12 +39,12 @@ def count_recipes():
     return {"count": count_public_recipes()}
 
 def get_recipe(recipe_id):
-    row = get_recipe_by_id(recipe_id)
+    recipe = Recipe.query.filter_by(id=recipe_id).first()
 
-    if row is None:
+    if recipe is None:
         return None
 
-    return recipe_to_dict(row)
+    return recipe_model_to_dict(recipe)
 
 def update_recipe(recipe_id, user_id, data):
     if not isinstance(data, dict) or not data:
