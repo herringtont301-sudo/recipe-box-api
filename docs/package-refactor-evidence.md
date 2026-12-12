@@ -285,3 +285,51 @@ Apply these principles to relationships between inspectors, inspections, photogr
 ### Planned Git Commit
 
 `feat: add user-recipe relationship and fix referential integrity`
+## BE105 — Database Migration Evidence
+Date: December 12, 2026
+
+### Implementation
+- Integrated Flask-Migrate 4.1.0 and Alembic.
+- Disabled automatic table creation in development
+  and production.
+- Retained automatic table creation for isolated testing.
+- Created baseline migration: 557dd2b1f47f.
+- Created corrective migration: fd758fa7c514.
+- Developed a guarded legacy schema reconciliation script.
+
+### Data Preservation
+- Created and verified a live database backup.
+- Rehearsed reconciliation on an isolated database.
+- Verified successful dry-run rollback.
+- Preserved all 15 user records.
+- Preserved all 10 recipe records.
+- Replaced owner_id with user_id.
+- Verified foreign key and role constraints.
+- Database integrity: OK.
+- Foreign key violations: 0.
+
+### Final Verification
+- Live database replacement hash: PASS.
+- Migration compatibility check: PASS.
+- GET /recipes: 200 OK.
+- Acceptance tests executed: 21.
+- Passed: 21.
+- Failed: 0.
+- Pending: 0.
+
+### Defect Tracking
+- REL-001: RESOLVED.
+  Live database schema mismatch corrected.
+- REL-002: OPEN.
+  Application-wide foreign key enforcement.
+- REL-003: OPEN.
+  Legacy ownership payload validation.
+
+### Remaining Verification
+- Full migration chain on a fresh database.
+- Corrective migration downgrade testing.
+
+### Engineering Outcome
+Successfully reconciled an existing database schema
+without losing existing records or breaking any of
+the 21 tested API behaviors.

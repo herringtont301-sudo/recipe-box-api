@@ -7,6 +7,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 class Config:
     """Base configuration shared by all environments."""
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    AUTO_CREATE_TABLES = False
 
 class DevelopmentConfig(Config):
     """Development-specific settings."""
@@ -29,7 +30,7 @@ class TestingConfig(Config):
     JWT_SECRET = os.getenv("TEST_JWT_SECRET")
     DEBUG = False
     TESTING = True
-
+    AUTO_CREATE_TABLES = True
 
 class ProductionConfig(Config):
     """Production-specific settings."""
