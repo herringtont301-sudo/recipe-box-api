@@ -17,6 +17,7 @@ class User(db.Model):
     __table_args__ = (
         db.CheckConstraint("role IN ('user', 'admin')"),
     )
+    recipes = db.relationship("Recipe", back_populates="user")
 
 class Recipe(db.Model):
     __tablename__ = "recipes"
@@ -30,6 +31,9 @@ class Recipe(db.Model):
     is_public = db.Column(
         db.Integer, nullable=False, server_default="1"
     )
-    owner_id = db.Column(
-        db.Integer, nullable=False, server_default="1"
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=False
     )
+    user = db.relationship("User", back_populates="recipes")

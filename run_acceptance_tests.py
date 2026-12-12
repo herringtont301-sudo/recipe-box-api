@@ -239,7 +239,7 @@ def run_tests(database):
 
         with closing(sqlite3.connect(database)) as db:
             owner = db.execute(
-                "SELECT owner_id FROM recipes WHERE id = ?",
+                "SELECT user_id FROM recipes WHERE id = ?",
                 (data["id"],)
             ).fetchone()
 
@@ -284,7 +284,7 @@ def run_tests(database):
     def nonowner_list_check(data):
         with closing(sqlite3.connect(database)) as db:
             count = db.execute(
-                "SELECT COUNT(*) FROM recipes WHERE owner_id = ?",
+                "SELECT COUNT(*) FROM recipes WHERE user_id = ?",
                 (user_b["id"],)
             ).fetchone()[0]
 
@@ -384,8 +384,8 @@ def run_tests(database):
     test(
         "Client-supplied owner ID rejected",
         "POST", "/recipes", 400,
-        error_is("owner_id is assigned by the server"),
-        body={**RECIPE, "owner_id": user_b["id"]},
+        error_is("user_id is assigned by the server"),
+        body={**RECIPE, "user_id": user_b["id"]},
         token=token_a,
         auth="Bearer USER_A_TOKEN"
     )
@@ -395,8 +395,8 @@ def run_tests(database):
     test(
         "Recipe ownership change rejected",
         "PATCH", path, 400,
-        error_is("owner_id cannot be changed"),
-        body={"owner_id": user_b["id"]},
+        error_is("user_id cannot be changed"),
+        body={"user_id": user_b["id"]},
         token=token_a,
         auth="Bearer USER_A_TOKEN"
     )

@@ -17,19 +17,23 @@ def list_recipes():
     return [recipe_model_to_dict(recipe) for recipe in recipes]
 
 
-def create_recipe(data, owner_id):
+def create_recipe(data, user_id):
     if not isinstance(data, dict) or not data.get("title") or not data.get("ingredients"):
         raise ValueError("title and ingredients are required")
 
-    if "owner_id" in data:
-        raise ValueError("owner_id is assigned by the server")
+    if "user_id" in data:
+        raise ValueError("user_id is assigned by the server")
+    owner = db.session.get(User, user_id)
+
+    if owner is None:
+        raise ValueError("recipe owner does not exist")
 
     recipe = Recipe(
         title=data["title"],
         ingredients=data["ingredients"],
         instructions=data.get("instructions", ""),
         is_public=1 if data.get("is_public", True) else 0,
-        owner_id=owner_id,
+        user=owner,
     )
 
     try:
@@ -62,8 +66,8 @@ def update_recipe(recipe_id, user_id, data):
     if not isinstance(data, dict) or not data:
         raise ValueError("a JSON body is required")
 
-    if "owner_id" in data:
-        raise ValueError("owner_id cannot be changed")
+    if "user_id" in data:
+        raise ValueError("user_id cannot be changed")
 
     values = {}
 
@@ -87,7 +91,7 @@ def update_recipe(recipe_id, user_id, data):
         .where(
             Recipe.id == recipe_id,
             sqlalchemy.or_(
-                Recipe.owner_id == user_id,
+                Recipe.user_id == user_id,
                 admin_exists
             )
         )
@@ -115,7 +119,7 @@ def delete_recipe(recipe_id, user_id):
     statement = sqlalchemy.delete(Recipe).where(
         Recipe.id == recipe_id,
         sqlalchemy.or_(
-            Recipe.owner_id == user_id,
+            Recipe.user_id == user_id,
             admin_exists
         )
     )

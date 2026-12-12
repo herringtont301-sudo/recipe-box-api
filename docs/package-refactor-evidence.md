@@ -216,3 +216,72 @@ were independently verified using SQLite.
 The project demonstrates practical experience in backend
 architecture, API security, regression testing, database
 verification and transparent engineering documentation.
+
+## BE105 — Relationships and Foreign Keys
+
+**Date:** December 12, 2026
+**Project:** Recipe Box API
+**Status:** Implementation complete; isolated verification passed.
+
+### Implementation
+
+- Renamed `owner_id` to `user_id` throughout the application.
+- Defined `Recipe.user_id` as a foreign key referencing `users.id`.
+- Implemented bidirectional relationships using `back_populates`.
+- Updated relationship-based ownership authorization.
+- Preserved service-level owner-or-admin authorization.
+- Added owner validation before recipe creation.
+- Preserved transaction rollback protection.
+- Updated automated acceptance tests.
+
+### Verified Testing Evidence
+
+| Test | Actual Result |
+|---|---|
+| Foreign key enforcement in isolated database | PRAGMA returned 1 |
+| Invalid foreign key insertion | IntegrityError |
+| Transaction rollback | Successful |
+| Invalid recipes persisted | 0 |
+| Missing-owner validation | ValueError |
+| Valid recipe creation | Recipe ID 1 |
+| Recipe-to-user relationship | Passed |
+| User-to-recipes relationship | Passed |
+| Owner PATCH request | 200 |
+| Non-owner PATCH request | 403 |
+| Unauthorized data modification | Prevented |
+| Non-owner DELETE request | 403 |
+| Protected recipe preservation | 200 |
+| Missing recipe PATCH request | 404 |
+
+### Automated Regression Results
+
+- Planned: 21
+- Executed: 21
+- Passed: 21
+- Failed: 0
+- Pending: 0
+- Exit code: 0
+- Success rate: 100%
+
+### Outstanding Defects and Technical Debt
+
+| Reference | Issue | Status |
+|---|---|---|
+| REL-001 | Existing database schema uses owner_id instead of user_id | Open |
+| REL-002 | Application-wide SQLite foreign key enforcement | Open |
+| REL-003 | Explicit rejection of legacy owner_id payloads | Open |
+| REL-004 | Live database HTTP regression testing | Deferred until migration |
+
+The existing development database was not modified. All successful relationship and HTTP tests were performed using isolated databases.
+
+### Engineering Lesson
+
+Authentication establishes identity. Authorization determines permission. Referential integrity protects relationships between database records. These protections must work together and be independently verified.
+
+### FieldAI Application
+
+Apply these principles to relationships between inspectors, inspections, photographs, and assessment records. Validate referenced records before persistence, enforce ownership permissions, and test both successful and rejected operations.
+
+### Planned Git Commit
+
+`feat: add user-recipe relationship and fix referential integrity`

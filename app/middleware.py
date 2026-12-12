@@ -63,7 +63,9 @@ def owner_or_admin_required(func):
         user_id = g.current_user["id"]
         role = g.current_user["role"]
 
-        if recipe.owner_id != user_id and role != "admin":
+        if role != "admin" and (
+            recipe.user is None or recipe.user.id != user_id
+        ):
             return jsonify(
                 {"error": "forbidden: you do not own this recipe"}
             ), 403

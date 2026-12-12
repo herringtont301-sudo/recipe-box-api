@@ -373,7 +373,7 @@ null
   "ingredients": "Water, salt",
   "instructions": "Mix",
   "is_public": true,
-  "owner_id": 2
+  "user_id": 2
 }
 ```
 - **Expected status:** 400
@@ -381,7 +381,7 @@ null
 - **Actual response body:**
 ```json
 {
-  "error": "owner_id is assigned by the server"
+  "error": "user_id is assigned by the server"
 }
 ```
 - **Notes:** Standard contract check.
@@ -395,7 +395,7 @@ null
 - **Request body:**
 ```json
 {
-  "owner_id": 2
+  "user_id": 2
 }
 ```
 - **Expected status:** 400
@@ -403,7 +403,7 @@ null
 - **Actual response body:**
 ```json
 {
-  "error": "owner_id cannot be changed"
+  "error": "user_id cannot be changed"
 }
 ```
 - **Notes:** Standard contract check.
