@@ -211,3 +211,73 @@ Invalidation occurs after successful database writes and before returning succes
 Cache invalidation was successfully implemented and verified for all three write operations. The original stale-cache defect was resolved in the local development environment, and all 21 existing acceptance tests passed.
 
 **Defect status:** Resolved and verified within the tested scope.
+## Endpoint-Specific Rate Limiting and Security Testing
+
+**Date:** December 13, 2026
+
+**Objective:** Protect sensitive authentication endpoints against excessive automated requests while preserving normal API functionality.
+
+### Implementation
+
+- Installed and recorded Flask-Limiter==3.8.0.
+- Configured IP-based request identification using `get_remote_address`.
+- Initialized the limiter through the application factory.
+- Configured in-memory rate-limit storage.
+- Applied endpoint-specific limits without modifying existing authentication business logic.
+
+### Rate-Limiting Policy
+
+| Endpoint | Policy | Security purpose |
+|---|---|---|
+| POST /login | 5 requests per minute per IP | Reduce brute-force and automated credential guessing |
+| POST /users | 10 requests per hour per IP | Reduce automated registration, spam, and resource abuse |
+| GET /recipes | No configured rate limit | Preserve normal browsing accessibility |
+
+### Runtime Security Testing
+
+| Test ID | Test description | Expected result | Actual result | Status |
+|---|---|---|---|---|
+| RL-001 | Six consecutive invalid login requests | First five return 401; sixth returns 429 | Matched expected results | PASS |
+| RL-002 | Twelve empty registration requests | First ten return 400; final two return 429 | Matched expected results | PASS |
+| RL-003 | Anonymous browsing after registration limit exceeded | 200 OK with JSON recipe list | 200 OK with 11 recipe records | PASS |
+| RL-004 | Login request after rate-limit window expired | 401 instead of 429 | 401 Unauthorized | PASS |
+
+### Response Observations
+
+- Login 429 response stated "5 per 1 minute."
+- Registration 429 responses stated "10 per 1 hour."
+- Default 429 responses used HTML rather than JSON.
+- Rate-limit-specific response headers were absent.
+- Recipe browsing remained accessible 42 seconds after the registration limit was exceeded.
+- Login access recovered after the configured rate-limit window.
+
+### Acceptance Regression Testing
+
+Command: `python run_acceptance_tests.py`
+
+- Planned: 21
+- Executed: 21
+- Passed: 21
+- Failed: 0
+- Pending: 0
+
+The acceptance suite used an isolated application instance and disposable SQLite database. Rate limiting remained enabled during testing.
+
+### Additional Validation
+
+- Dependency compatibility: PASS
+- Python compilation: PASS
+- Git whitespace validation: PASS
+
+### Known Limitations and Future Improvements
+
+- In-memory rate-limit counters are process-local and reset when the server restarts.
+- Shared storage, such as Redis, should be evaluated for multi-worker production deployments.
+- IP-based limits may affect legitimate users sharing an IP address.
+- Distributed attacks may bypass individual IP-based thresholds.
+- Custom JSON 429 responses and rate-limit headers should be considered.
+- Registration recovery after the full one-hour window was not tested.
+
+### Conclusion
+
+Endpoint-specific rate limiting successfully restricted excessive authentication requests while preserving recipe browsing and the existing API contract. All four targeted runtime test scenarios and all 21 acceptance tests passed within the tested local environment.

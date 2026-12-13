@@ -161,3 +161,32 @@ Previously vulnerable anonymous and cross-user write operations are now blocked 
 The verified tests passed. Remaining evidence and future security improvements are documented separately.
 
 This audit demonstrates the effectiveness of the tested security controls but does not establish that the entire application is vulnerability-free.
+## Security Finding — Potential Private Recipe Information Disclosure
+
+**Date discovered:** December 13, 2026
+
+**Status:** OPEN — Requires access-control policy verification
+
+**Classification:** Potential Broken Access Control (OWASP A01:2021)
+
+**Endpoint:** GET /recipes
+
+### Observed Behavior
+
+During anonymous recipe browsing tests, the API returned recipe ID 3, which had its `is_public` attribute set to false. No authentication token was supplied.
+
+### Potential Security Impact
+
+If recipes marked private are intended to be accessible only to authorized users, the current behavior permits unauthorized information disclosure.
+
+### Recommended Investigation
+
+- Confirm the intended private-recipe visibility requirements.
+- Review list and individual recipe retrieval endpoints.
+- Evaluate cache behavior when responses depend on user authorization.
+- Add acceptance tests for anonymous, owner, non-owner, and administrator access.
+- Implement and verify corrective controls if the intended policy requires restricted visibility.
+
+### Resolution Status
+
+No corrective changes have been implemented. The observed exposure is confirmed, but its classification as an access-control defect depends on verification of the intended visibility policy.

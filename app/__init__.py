@@ -11,7 +11,7 @@ from .config import (
     TestingConfig,
     ProductionConfig,
 )
-from .extensions import db, migrate, cache
+from .extensions import db, migrate, cache, limiter
 from .auth_routes import auth_bp
 from .recipe_routes import recipes_bp
 
@@ -42,6 +42,7 @@ def create_app(config_name="development", config_overrides=None):
     db.init_app(app)
     migrate.init_app(app, db)
     cache.init_app(app)
+    limiter.init_app(app)
     app.register_blueprint(auth_bp)
     app.register_blueprint(recipes_bp)
 
