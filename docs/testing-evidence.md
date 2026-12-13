@@ -281,3 +281,60 @@ The acceptance suite used an isolated application instance and disposable SQLite
 ### Conclusion
 
 Endpoint-specific rate limiting successfully restricted excessive authentication requests while preserving recipe browsing and the existing API contract. All four targeted runtime test scenarios and all 21 acceptance tests passed within the tested local environment.
+## Database Referential Integrity — DEF-FK-001
+
+**Date:** December 13, 2026
+
+### Defect Discovery
+
+During the architectural review for the Recipe Favorites feature, SQLite foreign-key enforcement was found to be disabled.
+
+### Root Cause
+
+The database extension lacked connection-level configuration to enable SQLite foreign-key enforcement.
+
+### Potential Impact
+
+- Invalid references to nonexistent parent records.
+- Orphaned database records.
+- Failure of database-level cascade deletion.
+- Compromised referential integrity.
+
+### Preventive Measures
+
+- Confirmed the development database location.
+- Verified the current migration revision: `0a3b98be1235`.
+- Created a timestamped database backup.
+- Verified backup integrity: `ok`.
+- Verified existing foreign-key violations: `[]`.
+
+### Corrective Implementation
+
+Modified `app/extensions.py` to register a SQLAlchemy connection event listener that enables `PRAGMA foreign_keys=ON` for new SQLite connections.
+
+### Verified Testing Evidence
+
+| Test ID | Description | Actual Result | Status |
+|---|---|---|---|
+| FK-001 | Python syntax validation | No errors | PASS |
+| FK-002 | Foreign-key enforcement | Changed from 0 to 1 | PASS |
+| FK-003 | Acceptance regression testing | 21/21 passed | PASS |
+| FK-004 | Invalid foreign-key insertion | IntegrityError | PASS |
+
+### Negative Test Evidence
+
+Attempted to insert a recipe referencing nonexistent user ID `999999` using an isolated in-memory testing database.
+
+The database rejected the operation with:
+
+`sqlite3.IntegrityError: FOREIGN KEY constraint failed`
+
+### Conclusion
+
+Foreign-key enforcement was successfully implemented and verified within the tested application environment. All 21 existing acceptance tests continued to pass.
+
+**Defect status:** RESOLVED within tested scope.
+
+### Limitations
+
+Database-level cascade deletion will require separate verification after implementation of the Favorite model. Independent SQLite connections outside SQLAlchemy are not covered by the application event listener.
