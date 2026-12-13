@@ -2,11 +2,13 @@ from sqlalchemy.exc import IntegrityError
 from flask import Blueprint, jsonify, request, g
 from . import recipe_service
 from .middleware import token_required, owner_or_admin_required
+from .extensions import cache
 
 recipes_bp = Blueprint("recipes", __name__)
 
 
 @recipes_bp.get("/recipes")
+@cache.cached(timeout=30)
 def list_recipes():
     return jsonify(recipe_service.list_recipes())
 
@@ -27,6 +29,7 @@ def create_recipe():
             {"error": "recipe violates a database constraint"}
         ), 409
 
+    cache.delete("view//recipes")
     return jsonify(recipe), 201
 
 @recipes_bp.get("/recipes/count")
@@ -64,7 +67,7 @@ def update_recipe(recipe_id):
         return jsonify(
             {"error": "recipe unavailable or permission changed"}
         ), 404
-
+    cache.delete("view//recipes")
     return jsonify(recipe), 200
 
 @recipes_bp.delete("/recipes/<int:recipe_id>")
@@ -79,5 +82,5 @@ def delete_recipe(recipe_id):
         return jsonify(
             {"error": "recipe unavailable or permission changed"}
         ), 404
-
+    cache.delete("view//recipes")
     return "", 204

@@ -8,6 +8,8 @@ class Config:
     """Base configuration shared by all environments."""
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     AUTO_CREATE_TABLES = False
+    CACHE_TYPE = "SimpleCache"
+    CACHE_DEFAULT_TIMEOUT = 30
 
 class DevelopmentConfig(Config):
     """Development-specific settings."""
