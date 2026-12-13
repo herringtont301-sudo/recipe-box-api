@@ -137,10 +137,15 @@ def recipe_shape(data):
         isinstance(data, dict)
         and set(data) == {
             "id", "title", "ingredients",
-            "instructions", "is_public"
+            "instructions", "is_public",
+            "prep_time_minutes"
         }
         and type(data["id"]) is int
         and type(data["is_public"]) is bool
+        and (
+            data["prep_time_minutes"] is None
+            or type(data["prep_time_minutes"]) is int
+        )
     )
 
 

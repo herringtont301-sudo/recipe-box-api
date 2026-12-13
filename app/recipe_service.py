@@ -10,6 +10,7 @@ def recipe_model_to_dict(recipe):
         "ingredients": recipe.ingredients,
         "instructions": recipe.instructions,
         "is_public": bool(recipe.is_public),
+        "prep_time_minutes": recipe.prep_time_minutes,
     }
 
 def list_recipes():

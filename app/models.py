@@ -31,6 +31,7 @@ class Recipe(db.Model):
     is_public = db.Column(
         db.Integer, nullable=False, server_default="1"
     )
+    prep_time_minutes = db.Column(db.Integer, nullable=True)
     user_id = db.Column(
         db.Integer,
         db.ForeignKey("users.id"),

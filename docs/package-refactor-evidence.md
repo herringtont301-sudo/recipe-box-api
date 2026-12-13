@@ -333,3 +333,35 @@ Date: December 12, 2026
 Successfully reconciled an existing database schema
 without losing existing records or breaking any of
 the 21 tested API behaviors.
+## December 12, 2026 - Recipe Preparation Time Migration
+
+### Implementation
+- Added nullable Integer column: prep_time_minutes.
+- No default value assigned.
+- Generated and inspected migration 0a3b98be1235.
+- Extended the recipe JSON response contract.
+
+### Verification
+- Database backup completed successfully.
+- Database integrity check passed.
+- All 15 users and 10 recipes preserved exactly.
+- Foreign key violation check returned no violations.
+- Existing recipes returned null preparation times.
+- Fresh database successfully built using all three migrations.
+- Alembic schema check passed.
+- Development database connection restored.
+
+### Findings and Resolution
+- Schema comparison identified different representations
+  of the is_public default: 1 versus '1'.
+- Both databases demonstrated identical integer default behavior.
+- No corrective schema migration was required.
+- Initial acceptance tests: 17 passed, 4 failed.
+- Root cause: strict JSON response validation expected five fields.
+- Extended validation to include the new nullable integer field.
+- Final acceptance tests: 21/21 passed, as reported.
+
+### Outstanding Limitations
+- Migration downgrade not yet tested.
+- POST and PATCH support for preparation times not implemented.
+- Application-wide foreign key enforcement remains outstanding.

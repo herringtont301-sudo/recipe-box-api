@@ -138,6 +138,7 @@ Tokens and test passwords are redacted.
   "ingredients": "Water, salt",
   "instructions": "Mix",
   "is_public": true,
+  "prep_time_minutes": null,
   "title": "Test Soup"
 }
 ```
@@ -163,6 +164,7 @@ null
     "ingredients": "Water, salt",
     "instructions": "Mix",
     "is_public": true,
+    "prep_time_minutes": null,
     "title": "Test Soup"
   }
 ]
@@ -189,6 +191,7 @@ null
     "ingredients": "Water, salt",
     "instructions": "Mix",
     "is_public": true,
+    "prep_time_minutes": null,
     "title": "Test Soup"
   }
 ]
@@ -238,6 +241,7 @@ null
   "ingredients": "Water, salt",
   "instructions": "Mix",
   "is_public": true,
+  "prep_time_minutes": null,
   "title": "Updated Soup"
 }
 ```
