@@ -1,3 +1,4 @@
+
 """Recipe Box API application factory."""
 
 from flask import Flask, jsonify
@@ -14,6 +15,7 @@ from .config import (
 from .extensions import db, migrate, cache, limiter
 from .auth_routes import auth_bp
 from .recipe_routes import recipes_bp
+from .favorite_routes import favorites_bp
 
 
 def create_app(config_name="development", config_overrides=None):
@@ -43,8 +45,10 @@ def create_app(config_name="development", config_overrides=None):
     migrate.init_app(app, db)
     cache.init_app(app)
     limiter.init_app(app)
+
     app.register_blueprint(auth_bp)
     app.register_blueprint(recipes_bp)
+    app.register_blueprint(favorites_bp)
 
     if app.config.get("AUTO_CREATE_TABLES", False):
         with app.app_context():
